@@ -39,3 +39,39 @@
 
 # debug information files
 *.dwo
+
+# Pdf
+*.pdf
+
+# Local CMake build and solver binaries
+/build/
+/build-*/
+/cmake-build-*/
+/out/build/
+/out/install/
+/.vs/
+/CMakeUserPresets.json
+.layout-tmp-*/
+
+# Python plotting environment and bytecode
+/.venv/
+__pycache__/
+*.py[cod]
+
+# Local solver configuration
+gurobi.lic
+gurobi.env
+
+# Solver and plot outputs written in the repository root
+/layout.json
+/layout.svg
+/layout.png
+/payload.json
+/result.json
+/solved.json
+/solved.svg
+/solved.png
+/figure11.svg
+/figure11.png
+/*.lp
+/*.log

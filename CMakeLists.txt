@@ -1,0 +1,51 @@
+cmake_minimum_required(VERSION 3.18)
+project(box_sorting_layout LANGUAGES CXX)
+
+set(LAYOUT_SOLVER "HIGHS" CACHE STRING "MILP backend: HIGHS, GUROBI, or LP_ONLY")
+set_property(CACHE LAYOUT_SOLVER PROPERTY STRINGS HIGHS GUROBI LP_ONLY)
+
+add_library(layout STATIC src/layout_graph.cpp src/layout_milp.cpp src/layout_result.cpp)
+target_include_directories(layout PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(layout PUBLIC cxx_std_17)
+add_executable(layout-opt src/main.cpp)
+target_link_libraries(layout-opt PRIVATE layout)
+
+if(LAYOUT_SOLVER STREQUAL "HIGHS")
+  find_package(highs CONFIG REQUIRED)
+  target_link_libraries(layout PRIVATE highs::highs)
+  target_compile_definitions(layout PRIVATE LAYOUT_USE_HIGHS)
+  get_target_property(highs_type highs::highs TYPE)
+  if(WIN32 AND highs_type STREQUAL "SHARED_LIBRARY")
+    add_custom_command(TARGET layout-opt POST_BUILD COMMAND "${CMAKE_COMMAND}" -E
+      copy_if_different "$<TARGET_FILE:highs::highs>" "$<TARGET_FILE_DIR:layout-opt>")
+  endif()
+elseif(LAYOUT_SOLVER STREQUAL "GUROBI")
+  find_path(GUROBI_INCLUDE_DIR gurobi_c.h HINTS ENV GUROBI_HOME PATH_SUFFIXES include REQUIRED)
+  foreach(part MAJOR MINOR)
+    file(STRINGS "${GUROBI_INCLUDE_DIR}/gurobi_c.h" version_line
+         REGEX "^#define[ \t]+GRB_VERSION_${part}[ \t]+[0-9]+")
+    string(REGEX MATCH "[0-9]+" gurobi_${part} "${version_line}")
+  endforeach()
+  set(gurobi_name "gurobi${gurobi_MAJOR}${gurobi_MINOR}")
+  find_library(GUROBI_LIBRARY NAMES "${gurobi_name}" gurobi HINTS ENV GUROBI_HOME
+               "${GUROBI_INCLUDE_DIR}/.." PATH_SUFFIXES lib REQUIRED)
+  target_include_directories(layout PRIVATE "${GUROBI_INCLUDE_DIR}")
+  target_link_libraries(layout PRIVATE "${GUROBI_LIBRARY}")
+  target_compile_definitions(layout PRIVATE LAYOUT_USE_GUROBI)
+elseif(NOT LAYOUT_SOLVER STREQUAL "LP_ONLY")
+  message(FATAL_ERROR "Choose LAYOUT_SOLVER=HIGHS, GUROBI, or LP_ONLY")
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(route-regression tests/route_regression.cpp)
+  target_link_libraries(route-regression PRIVATE layout)
+  add_test(NAME payload-route COMMAND route-regression)
+  add_test(NAME payload-model-size COMMAND layout-opt --box 2 4 16 --box 2 -4 16 --box 8 0 4 --stats)
+  set_tests_properties(payload-model-size PROPERTIES PASS_REGULAR_EXPRESSION
+    "324944 binary, 974832 continuous, 1005896 constraints, 3931930 nonzeros")
+  if(NOT LAYOUT_SOLVER STREQUAL "LP_ONLY")
+    add_test(NAME figure11-budget COMMAND "${CMAKE_COMMAND}"
+             "-DOPTIMIZER=$<TARGET_FILE:layout-opt>" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/figure11.cmake")
+  endif()
+endif()
